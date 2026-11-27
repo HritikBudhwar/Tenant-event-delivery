@@ -1,5 +1,9 @@
 # Event Delivery Platform (Aptos P4)
 
+[![CI](https://github.com/HritikBudhwar/Tenant-event-delivery/actions/workflows/ci.yml/badge.svg)](https://github.com/HritikBudhwar/Tenant-event-delivery/actions/workflows/ci.yml)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D22-339933)](https://nodejs.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Multi-tenant webhook delivery. It accepts `(tenant, partition_key, payload)` events and delivers them, HMAC-signed, to every subscribed partner endpoint, with:
 
 - **per-key ordering**, while different keys deliver in parallel;
