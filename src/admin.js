@@ -110,7 +110,7 @@ export async function listEndpoints(pool, tenantId) {
  */
 export async function rotateKey(pool, endpointId, overlapSec) {
   return withTx(pool, async (client) => {
-    const ep = await client.query('SELECT 1 FROM endpoints WHERE id = $1 FOR UPDATE', [endpointId]);
+    const ep = await client.query('SELECT 1 FROM endpoints WHERE id = $1 FOR NO KEY UPDATE', [endpointId]);
     if (!ep.rowCount) throw new NotFoundError(`endpoint ${endpointId} not found`);
     const { rows } = await client.query(
       'SELECT coalesce(max(version), 0) AS v FROM signing_keys WHERE endpoint_id = $1',
@@ -138,7 +138,7 @@ export async function rotateKey(pool, endpointId, overlapSec) {
 export async function expireKey(pool, endpointId, kid) {
   const version = Number(String(kid).replace(/^v/, ''));
   return withTx(pool, async (client) => {
-    await client.query('SELECT 1 FROM endpoints WHERE id = $1 FOR UPDATE', [endpointId]);
+    await client.query('SELECT 1 FROM endpoints WHERE id = $1 FOR NO KEY UPDATE', [endpointId]);
     const { rows } = await client.query(
       `SELECT version FROM signing_keys
         WHERE endpoint_id = $1 AND (expires_at IS NULL OR expires_at > now())`,

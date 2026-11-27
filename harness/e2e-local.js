@@ -106,7 +106,7 @@ try {
 
   if (opts.only === 'weights') {
     console.log(`\n${stamp()} weights: acme (w3) and globex (w1) both backlogged`);
-    await node('harness/load.js', ['weights', '--count', String(opts.count ?? 10000)]);
+    await node('harness/load.js', ['weights', '--count', String(opts.count ?? 40000)]);
     await node('harness/check.js', ['--timeout', '900']);
   }
 

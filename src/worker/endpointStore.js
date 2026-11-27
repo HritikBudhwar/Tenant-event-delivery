@@ -24,11 +24,17 @@ export function rowToState(row) {
 /**
  * Lock the endpoint row, let `decide(state, nowMs)` compute the next state, and
  * write it back. Uses the database clock so every replica agrees on time.
+ *
+ * FOR NO KEY UPDATE, not FOR UPDATE: every ingest that inserts a lane takes a
+ * FOR KEY SHARE lock on this row (the foreign key check). FOR UPDATE conflicts with
+ * that, so during a flood the scheduler would queue behind the flooding tenant's
+ * ingest transactions and stall every tenant. We never change the key, so the
+ * weaker lock is enough and doesn't conflict.
  */
 async function withEndpointState(pool, endpointId, decide) {
   return withTx(pool, async (client) => {
     const { rows } = await client.query(
-      `SELECT ${STATE_COLUMNS}, clock_timestamp() AS now FROM endpoints WHERE id = $1 FOR UPDATE`,
+      `SELECT ${STATE_COLUMNS}, clock_timestamp() AS now FROM endpoints WHERE id = $1 FOR NO KEY UPDATE`,
       [endpointId],
     );
     if (rows.length === 0) return { missing: true };

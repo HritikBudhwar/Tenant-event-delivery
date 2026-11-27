@@ -105,18 +105,28 @@ console.table(
   ),
 );
 
-// Weights: compare deliveries of acme and globex over the window where both were active.
+// Weights: compare acme and globex deliveries only while BOTH had a queued backlog,
+// i.e. after the last event of either was accepted and before either drained.
+// Measuring during ingestion would measure the publisher's speed, not the scheduler.
 const a = report.tenants.acme;
 const b = report.tenants.globex;
 if (a?.timeline?.length > 100 && b?.timeline?.length > 100) {
-  const start = Math.max(a.first_at, b.first_at);
+  const lastAccepted = Math.max(
+    ...[...accepted.values()].filter((e) => e.tenant === 'acme' || e.tenant === 'globex').map((e) => Date.parse(e.accepted_at)),
+  );
+  const start = Math.max(a.first_at, b.first_at, lastAccepted);
   const end = Math.min(a.last_at, b.last_at);
   const inWindow = (tl) => tl.filter((t) => t >= start && t <= end).length;
-  const ratio = inWindow(a.timeline) / Math.max(1, inWindow(b.timeline));
-  console.log(
-    `acme(w${state.tenants.acme.weight}) : globex(w${state.tenants.globex.weight}) deliveries while both active = ` +
-      `${ratio.toFixed(2)} : 1  (expect ~3:1 only after \`load.js weights\`, where both tenants are backlogged)`,
-  );
+  const na = inWindow(a.timeline);
+  const nb = inWindow(b.timeline);
+  if (end - start < 2000 || nb < 50) {
+    console.log('acme:globex ratio: no window where both were backlogged (run `load.js weights` with a larger --count)');
+  } else {
+    console.log(
+      `acme(w${state.tenants.acme.weight}) : globex(w${state.tenants.globex.weight}) while both backlogged = ` +
+        `${(na / nb).toFixed(2)} : 1  (${na} vs ${nb} deliveries over ${((end - start) / 1000).toFixed(1)} s)`,
+    );
+  }
 }
 
 console.log(failed ? '\nRESULT: FAIL' : '\nRESULT: PASS (zero lost, zero out-of-order, all signatures valid)');

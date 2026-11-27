@@ -120,7 +120,8 @@ async function flood() {
 }
 
 async function weights() {
-  const count = Number(opts.count ?? 20_000);
+  // Large enough that both tenants still have a backlog after publishing ends.
+  const count = Number(opts.count ?? 40_000);
   await Promise.all([backlog('acme', count, 500, 2), backlog('globex', count, 500, 2)]);
 }
 

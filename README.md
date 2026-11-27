@@ -89,8 +89,8 @@ TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/relay_test npm tes
 | Scenario | Result |
 |---|---|
 | Mixed load on all 5 partner types + graceful restart of both workers + hard kill of one, mid-traffic | **PASS:** 850/850 expected deliveries accounted for, 0 lost, 0 out of order, 0 bad signatures. Duplicates only on the slow endpoint, after the hard kill, all with the same delivery id |
-| Flood: tenant A sends **100,000** events while B trickles 5/s | **PASS:** B p95 accept→delivery **110 ms** (p99 768 ms) during A's whole backlog; 100k drained in ~60 s; 0 lost, 0 out of order |
-| Weights 3:1, both tenants backlogged (15k events each) | measured **2.86 : 1**; 0 lost, 0 out of order |
+| Flood: tenant A sends **100,000** events while B trickles 5/s (3 runs) | **PASS:** B p95 accept→delivery **60–84 ms**, p99 74–138 ms, during A's whole backlog; 100k drained in ~45–53 s; 0 lost, 0 out of order |
+| Weights 3:1, 40k events each, measured only while both are backlogged (2 runs) | **2.85 : 1** and **2.87 : 1**; 0 lost, 0 out of order |
 
 ## API (summary)
 
