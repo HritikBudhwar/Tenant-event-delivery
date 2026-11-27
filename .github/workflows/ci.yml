@@ -1,4 +1,4 @@
-# Build -> test -> scan -> e2e (rolling deploy under traffic) -> publish.
+﻿# Build -> test -> scan -> e2e (rolling deploy under traffic) -> publish.
 # `publish` needs every earlier job, so a failing test, a CRITICAL CVE or a lost or
 # out-of-order event in the e2e run blocks the deploy.
 name: ci
@@ -24,8 +24,8 @@ jobs:
         options: >-
           --health-cmd pg_isready --health-interval 2s --health-timeout 2s --health-retries 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -38,7 +38,7 @@ jobs:
   image-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build image
         run: docker build -t event-delivery-platform:${{ github.sha }} .
       - name: Scan image (fail on fixable CRITICAL CVEs)
@@ -56,8 +56,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Start stack
@@ -95,10 +95,16 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Push image to GHCR
         run: |
-          IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:${{ github.sha }}
+          IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker build -t "$IMAGE" .
-          docker push "$IMAGE"
+          # The source label links the package to this repo. Without it, GHCR denies
+          # GITHUB_TOKEN when it tries to create the package on the first push.
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --label "org.opencontainers.image.revision=${{ github.sha }}" \
+            -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" .
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"
