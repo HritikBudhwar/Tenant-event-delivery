@@ -1,0 +1,8 @@
+node_modules
+harness/out
+.git
+.github
+docs
+test
+*.log
+.env

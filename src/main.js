@@ -28,6 +28,9 @@ function onTerminate(handler) {
   };
   process.on('SIGTERM', () => run('SIGTERM'));
   process.on('SIGINT', () => run('SIGINT'));
+  // Windows can't deliver SIGTERM to a child process; the local harness sends this
+  // IPC message instead, which runs exactly the same shutdown path.
+  process.on('message', (msg) => msg === 'shutdown' && run('ipc-shutdown'));
 }
 
 async function runApi() {

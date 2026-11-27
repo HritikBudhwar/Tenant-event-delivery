@@ -14,6 +14,7 @@ function num(env, name, fallback) {
  */
 export function loadConfig(env = process.env) {
   const deliveryTimeoutMs = num(env, 'DELIVERY_TIMEOUT_MS', 15_000);
+  const concurrency = num(env, 'WORKER_CONCURRENCY', 64);
   const config = {
     role: env.ROLE ?? 'api',
     databaseUrl: env.DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5432/relay',
@@ -23,8 +24,11 @@ export function loadConfig(env = process.env) {
     adminToken: env.ADMIN_TOKEN ?? '',
     workerId: env.WORKER_ID || `${os.hostname()}-${process.pid}`,
     worker: {
-      concurrency: num(env, 'WORKER_CONCURRENCY', 64),
-      maxInFlightPerEndpoint: num(env, 'MAX_INFLIGHT_PER_ENDPOINT', 16),
+      concurrency,
+      // Optional per-endpoint concurrency cap, off by default (= concurrency). Partner
+      // rate protection is the token bucket's job. A low cap here would bind before
+      // the shared slot pool does and quietly override the DRR tenant weights.
+      maxInFlightPerEndpoint: num(env, 'MAX_INFLIGHT_PER_ENDPOINT', concurrency),
       // A tenant may hold at most this share of a worker's slots. DRR divides slots as
       // they free up, but can't take back a slot held by a slow (10 s) request. This
       // cap keeps headroom so newly active tenants never wait for a slot. It must stay

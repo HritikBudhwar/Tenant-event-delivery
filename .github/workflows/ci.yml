@@ -1,0 +1,104 @@
+# Build -> test -> scan -> e2e (rolling deploy under traffic) -> publish.
+# `publish` needs every earlier job, so a failing test, a CRITICAL CVE or a lost or
+# out-of-order event in the e2e run blocks the deploy.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: relay_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/relay_test
+          LOG_LEVEL: warn
+
+  image-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t event-delivery-platform:${{ github.sha }} .
+      - name: Scan image (fail on fixable CRITICAL CVEs)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.0 \
+            image --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
+            event-delivery-platform:${{ github.sha }}
+      - name: Scan dependencies (package-lock.json)
+        run: |
+          docker run --rm -v "$PWD:/src" aquasec/trivy:0.58.0 \
+            fs --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress /src
+
+  e2e:
+    needs: [test, image-scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Start stack
+        run: |
+          docker compose up -d --build
+          for i in $(seq 1 60); do curl -fs localhost:8080/readyz && break; sleep 2; done
+          for i in $(seq 1 60); do curl -fs localhost:9101/readyz && curl -fs localhost:9102/readyz && break; sleep 2; done
+      - name: Harness - setup
+        run: node harness/setup.js --fresh
+      - name: Harness - mixed load with a rolling deploy and a kill -9 mid-traffic
+        run: |
+          node harness/load.js mixed --keys 15 --events-per-key 5 &
+          LOAD=$!
+          sleep 8
+          node harness/chaos.js rolling
+          node harness/chaos.js kill worker-2 5
+          wait $LOAD
+      - name: Harness - invariant check (zero lost, zero out-of-order)
+        run: node harness/check.js --timeout 900
+      - name: Harness - noisy neighbour flood
+        run: |
+          node harness/load.js flood --count 20000
+          node harness/check.js --timeout 900
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail 300
+
+  publish:
+    # "Deploy" for this project = publish the verified image. A real rollout would
+    # then replace workers one at a time exactly like harness/chaos.js rolling.
+    needs: [test, image-scan, e2e]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Push image to GHCR
+        run: |
+          IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:${{ github.sha }}
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"

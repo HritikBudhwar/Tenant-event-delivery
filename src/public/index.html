@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delivery Control</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #14171c; --muted: #5d6673; --line: #e3e6eb;
+    --accent: #2457d6; --ok: #1f8a4c; --warn: #b26a00; --crit: #c62a2a; --info: #4a5568;
+    --ok-bg: #e7f5ed; --warn-bg: #fff3e0; --crit-bg: #fdecec; --chip: #eef1f5;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --panel: #171a20; --ink: #e8eaee; --muted: #9aa3af; --line: #2a2f38;
+      --accent: #7aa2ff; --ok: #4cc27f; --warn: #f0a63a; --crit: #ff6b6b; --info: #a0aec0;
+      --ok-bg: #16301f; --warn-bg: #33260f; --crit-bg: #3a1717; --chip: #222731;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px;
+    border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  h1 { font-size: 16px; margin: 0; letter-spacing: .2px; }
+  h1 span { color: var(--muted); font-weight: 500; }
+  .live { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .dot.stale { background: var(--crit); }
+  .spacer { flex: 1; }
+  main { padding: 20px 24px 40px; max-width: 1280px; margin: 0 auto; display: grid; gap: 20px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  section > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted);
+    margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
+  .workers { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 16px; }
+  .worker { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; min-width: 180px; }
+  .worker b { font-family: var(--mono); font-size: 13px; }
+  .worker small { display: block; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr.tenant { cursor: pointer; }
+  tbody tr.tenant:hover, tbody tr.tenant:focus-visible { background: var(--chip); outline: none; }
+  tbody tr.selected { background: var(--chip); box-shadow: inset 3px 0 0 var(--accent); }
+  .table-wrap { overflow-x: auto; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .b-ok { background: var(--ok-bg); color: var(--ok); }
+  .b-warn { background: var(--warn-bg); color: var(--warn); }
+  .b-crit { background: var(--crit-bg); color: var(--crit); }
+  .b-muted { background: var(--chip); color: var(--muted); }
+  .share { display: flex; align-items: center; gap: 8px; min-width: 150px; }
+  .bar { position: relative; flex: 1; height: 8px; background: var(--chip); border-radius: 4px; overflow: hidden; }
+  .bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 4px; }
+  .bar u { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink); opacity: .55; }
+  svg.spark { width: 90px; height: 22px; vertical-align: middle; }
+  svg.spark path { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+  .detail { padding: 16px; display: grid; gap: 14px; }
+  .headline { font-size: 16px; padding: 12px 14px; border-radius: 8px; border-left: 4px solid; }
+  .h-ok { background: var(--ok-bg); border-color: var(--ok); }
+  .h-warning { background: var(--warn-bg); border-color: var(--warn); }
+  .h-critical { background: var(--crit-bg); border-color: var(--crit); }
+  .h-info { background: var(--chip); border-color: var(--info); }
+  ul.findings { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+  ul.findings li { display: grid; grid-template-columns: 80px 1fr; gap: 10px; align-items: baseline; }
+  .muted { color: var(--muted); }
+  .empty { padding: 28px 16px; text-align: center; color: var(--muted); }
+  .empty code, code { font-family: var(--mono); background: var(--chip); padding: 1px 6px; border-radius: 4px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+    border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  input { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--bg); color: var(--ink); width: 220px; }
+  .banner { padding: 10px 14px; border-radius: 8px; background: var(--crit-bg); color: var(--crit); }
+  .kpis { display: flex; flex-wrap: wrap; gap: 24px; }
+  .kpi b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .kpi span { color: var(--muted); font-size: 12px; }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  @media (max-width: 720px) { header, main { padding-left: 16px; padding-right: 16px; } input { width: 140px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Delivery Control <span>· multi-tenant webhooks</span></h1>
+  <span class="live" aria-live="polite"><span class="dot" id="dot"></span><span id="updated">connecting…</span></span>
+  <span class="spacer"></span>
+  <label class="muted" for="token">Admin token</label>
+  <input id="token" type="password" autocomplete="off" placeholder="paste ADMIN_TOKEN">
+</header>
+
+<main>
+  <div id="error" class="banner" hidden></div>
+
+  <section aria-labelledby="w-title">
+    <h2 id="w-title">Workers <span class="muted" id="w-count"></span></h2>
+    <div class="workers" id="workers"><div class="empty">No worker heartbeats yet.</div></div>
+  </section>
+
+  <section aria-labelledby="t-title">
+    <h2 id="t-title">Tenants <span class="muted">· latency is accept → delivered, last 5 min · click a row to diagnose</span></h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>Tenant</th><th class="num">Weight</th><th class="num">Backlog</th><th class="num">In flight</th>
+          <th class="num">Oldest pending</th><th>Share of deliveries (60 s) vs fair</th>
+          <th class="num">p95</th><th>p95 trend</th><th>Endpoints</th><th class="num">DLQ</th>
+        </tr></thead>
+        <tbody id="tenants"><tr><td colspan="10" class="empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="d-title" id="detail-section" hidden>
+    <h2 id="d-title">Why is <span id="d-tenant"></span> slow right now?</h2>
+    <div class="detail" id="detail"></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, attrs = {}, ...children) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v);
+    }
+    for (const c of children.flat()) if (c != null) n.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    return n;
+  };
+
+  const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+                  set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+  const params = new URLSearchParams(location.search);
+  let token = params.get('token') || store.get('dc-token') || '';
+  $('token').value = token;
+  $('token').addEventListener('change', (e) => { token = e.target.value.trim(); store.set('dc-token', token); refresh(); });
+
+  let selected = params.get('tenant') || null;
+  const p95History = new Map(); // tenant -> recent p95 values for the sparkline
+
+  const fmtMs = (ms) => ms == null ? '—' : ms < 1000 ? `${Math.round(ms)} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 60000)} min`;
+  const fmtN = (n) => n == null ? '—' : Number(n).toLocaleString();
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, { ...opts, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } });
+    if (res.status === 401) throw new Error('Unauthorized: paste the ADMIN_TOKEN (compose default: dev-admin-token).');
+    if (!res.ok) throw new Error(`${path} → HTTP ${res.status}`);
+    return res.json();
+  }
+
+  function spark(values) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'spark'); svg.setAttribute('viewBox', '0 0 90 22'); svg.setAttribute('aria-hidden', 'true');
+    if (values.length > 1) {
+      const max = Math.max(...values, 1);
+      const pts = values.map((v, i) => `${(i / (values.length - 1)) * 88 + 1},${21 - (v / max) * 19}`);
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p.setAttribute('d', `M${pts.join(' L')}`);
+      svg.append(p);
+    }
+    return svg;
+  }
+
+  function renderWorkers(workers) {
+    const box = $('workers');
+    box.replaceChildren();
+    $('w-count').textContent = `· ${workers.filter((w) => w.alive).length} alive`;
+    if (!workers.length) { box.append(el('div', { class: 'empty' }, 'No worker heartbeats yet.')); return; }
+    for (const w of workers) {
+      const cls = !w.alive ? 'b-crit' : w.state === 'running' ? 'b-ok' : 'b-warn';
+      const label = !w.alive ? 'silent' : w.state;
+      box.append(el('div', { class: 'worker' },
+        el('b', {}, w.id), ' ', el('span', { class: `badge ${cls}` }, label),
+        el('small', {}, `${w.in_flight} in flight · heartbeat ${fmtMs(w.age_ms)} ago`)));
+    }
+  }
+
+  function renderTenants(ov) {
+    const body = $('tenants');
+    body.replaceChildren();
+    if (!ov.tenants.length) {
+      body.append(el('tr', {}, el('td', { colspan: 10, class: 'empty' }, 'No tenants yet. Run ', el('code', {}, 'node harness/setup.js'), ' to create the demo topology.')));
+      return;
+    }
+    const activeWeight = ov.tenants.filter((t) => t.backlog > 0 || t.delivered_last_60s > 0).reduce((s, t) => s + t.weight, 0) || 1;
+    for (const t of ov.tenants) {
+      const h = p95History.get(t.id) ?? [];
+      if (t.latency_ms) { h.push(t.latency_ms.p95); if (h.length > 40) h.shift(); }
+      p95History.set(t.id, h);
+      const fair = (t.backlog > 0 || t.delivered_last_60s > 0) ? t.weight / activeWeight : 0;
+      const epBadges = [];
+      if (t.endpoints.circuit_open) epBadges.push(el('span', { class: 'badge b-crit' }, `${t.endpoints.circuit_open} open circuit`));
+      if (t.endpoints.paused) epBadges.push(el('span', { class: 'badge b-warn' }, `${t.endpoints.paused} Retry-After`));
+      if (!epBadges.length) epBadges.push(el('span', { class: 'badge b-ok' }, `${t.endpoints.total} healthy`));
+      const row = el('tr', {
+        class: `tenant${t.id === selected ? ' selected' : ''}`, tabindex: 0, 'aria-label': `Diagnose tenant ${t.id}`,
+        onclick: () => select(t.id), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(t.id); } },
+      },
+        el('td', {}, el('b', {}, t.id)),
+        el('td', { class: 'num' }, t.weight),
+        el('td', { class: 'num' }, fmtN(t.backlog)),
+        el('td', { class: 'num' }, fmtN(t.in_flight)),
+        el('td', { class: 'num' }, fmtMs(t.oldest_pending_ms)),
+        el('td', {}, el('div', { class: 'share', title: `fair share by weight: ${Math.round(fair * 100)}%` },
+          (() => { const b = el('div', { class: 'bar' }, el('i', { style: `width:${Math.round(t.share_last_60s * 100)}%` }));
+                   if (fair) b.append(el('u', { style: `left:calc(${Math.round(fair * 100)}% - 1px)` })); return b; })(),
+          el('span', { class: 'muted mono' }, `${Math.round(t.share_last_60s * 100)}%`))),
+        el('td', { class: 'num' }, fmtMs(t.latency_ms?.p95)),
+        el('td', {}, spark(h)),
+        el('td', {}, epBadges),
+        el('td', { class: 'num' }, t.parked_keys ? el('span', { class: 'badge b-warn' }, `${t.parked_keys} keys`) : el('span', { class: 'muted' }, '0')),
+      );
+      body.append(row);
+    }
+  }
+
+  function select(id) {
+    selected = id;
+    const url = new URL(location.href); url.searchParams.set('tenant', id); window.history.replaceState(null, '', url);
+    refresh();
+  }
+
+  async function renderDetail() {
+    const section = $('detail-section');
+    if (!selected) { section.hidden = true; return; }
+    const d = await api(`/v1/tenants/${encodeURIComponent(selected)}/diagnostics`);
+    section.hidden = false;
+    $('d-tenant').textContent = selected;
+    const box = $('detail');
+    box.replaceChildren();
+    const sev = d.diagnosis.status;
+    box.append(el('div', { class: `headline h-${sev}`, role: 'status' }, d.diagnosis.headline));
+    const t = d.tenant;
+    box.append(el('div', { class: 'kpis' },
+      ...[['Backlog', fmtN(t.backlog)], ['In flight', fmtN(t.in_flight)], ['Keys in backoff', fmtN(t.backing_off_keys)],
+          ['p50 / p95 / p99', t.latency_ms ? `${fmtMs(t.latency_ms.p50)} / ${fmtMs(t.latency_ms.p95)} / ${fmtMs(t.latency_ms.p99)}` : '—'],
+          ['Share (60 s) vs fair', `${Math.round(t.share_last_60s * 100)}% vs ${Math.round(d.fair_share * 100)}%`],
+          ['Dead events', fmtN(t.dead_events)]]
+        .map(([k, v]) => el('div', { class: 'kpi' }, el('b', {}, v), el('span', {}, k)))));
+    if (d.diagnosis.findings.length > 1) {
+      box.append(el('ul', { class: 'findings' }, d.diagnosis.findings.slice(1).map((f) =>
+        el('li', {}, el('span', { class: `badge ${f.severity === 'critical' ? 'b-crit' : f.severity === 'warning' ? 'b-warn' : 'b-muted'}` }, f.severity), el('span', {}, f.message)))));
+    }
+    const now = Date.now();
+    const rows = d.endpoints.map((e) => {
+      const circuit = e.circuit_state === 'open' ? el('span', { class: 'badge b-crit' }, `open · ${fmtMs(e.circuit_open_until - now)}`)
+        : e.circuit_state === 'half_open' ? el('span', { class: 'badge b-warn' }, 'half-open probe')
+        : el('span', { class: 'badge b-ok' }, 'closed');
+      const paused = e.paused_until && e.paused_until > now ? el('span', { class: 'badge b-warn' }, `Retry-After ${fmtMs(e.paused_until - now)}`) : el('span', { class: 'muted' }, '—');
+      const replay = e.parked_keys ? el('button', { onclick: async (ev) => {
+        ev.target.disabled = true;
+        try { const r = await api('/v1/dlq/replay', { method: 'POST', body: JSON.stringify({ endpoint_id: e.id }) });
+              ev.target.textContent = `replayed ${r.events}`; } catch (err) { ev.target.textContent = 'failed'; }
+        setTimeout(refresh, 300);
+      } }, `Replay ${e.parked_keys} keys`) : el('span', { class: 'muted' }, '—');
+      return el('tr', {},
+        el('td', { class: 'mono' }, e.id), el('td', {}, circuit), el('td', {}, paused),
+        el('td', { class: 'num' }, e.rate_per_sec ? `${e.rate_per_sec}/s` : '—'),
+        el('td', { class: 'num' }, fmtN(e.backlog)), el('td', { class: 'num' }, fmtN(e.in_flight)),
+        el('td', { class: 'num' }, fmtN(e.backing_off_keys)), el('td', { class: 'num' }, fmtMs(e.p95_response_ms)),
+        el('td', { class: 'mono muted' }, e.last_error ?? '—'), el('td', {}, replay));
+    });
+    box.append(el('div', { class: 'table-wrap' }, el('table', {},
+      el('thead', {}, el('tr', {}, ['Endpoint', 'Circuit', 'Pause', 'Rate limit', 'Backlog', 'In flight', 'Retrying keys', 'p95 response', 'Last error', 'DLQ']
+        .map((h, i) => el('th', { class: i >= 3 && i <= 7 ? 'num' : undefined }, h)))),
+      el('tbody', {}, rows.length ? rows : el('tr', {}, el('td', { colspan: 10, class: 'empty' }, 'This tenant has no endpoints.'))))));
+  }
+
+  let inFlight = false;
+  async function refresh() {
+    if (inFlight) return;
+    inFlight = true;
+    try {
+      const ov = await api('/v1/overview');
+      renderWorkers(ov.workers);
+      renderTenants(ov);
+      await renderDetail();
+      $('error').hidden = true;
+      $('dot').classList.remove('stale');
+      $('updated').textContent = `updated ${new Date().toLocaleTimeString()}`;
+    } catch (err) {
+      $('error').hidden = false;
+      $('error').textContent = err.message;
+      $('dot').classList.add('stale');
+      $('updated').textContent = 'disconnected';
+    } finally {
+      inFlight = false;
+    }
+  }
+  refresh();
+  setInterval(refresh, 2000);
+})();
+</script>
+</body>
+</html>

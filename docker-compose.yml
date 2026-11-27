@@ -1,0 +1,115 @@
+# docker compose up --build    -> Postgres, migration, API, two workers, mock partners
+# Dashboard: http://localhost:8080/?token=dev-admin-token
+
+x-app: &app
+  build: .
+  image: event-delivery-platform:local
+  restart: unless-stopped
+  environment: &app-env
+    DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+    ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-admin-token}
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+x-worker: &worker
+  <<: *app
+  # Longer than DRAIN_TIMEOUT_MS (25 s) so SIGTERM drains before Docker sends SIGKILL.
+  stop_grace_period: 40s
+  healthcheck:
+    test: ["CMD", "wget", "-qO-", "http://localhost:9100/readyz"]
+    interval: 3s
+    timeout: 2s
+    retries: 10
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: relay
+      POSTGRES_DB: relay
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relay -d relay"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  migrate:
+    build: .
+    image: event-delivery-platform:local
+    command: ["node", "src/main.js", "migrate"]
+    environment:
+      DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      ROLE: api
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/readyz"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  worker-1:
+    <<: *worker
+    environment:
+      <<: *app-env
+      ROLE: worker
+      WORKER_ID: worker-1
+    ports:
+      - "9101:9100"
+
+  worker-2:
+    <<: *worker
+    environment:
+      <<: *app-env
+      ROLE: worker
+      WORKER_ID: worker-2
+    ports:
+      - "9102:9100"
+
+  # Harness: mock partner endpoints (healthy / slow / flaky / rate-limited).
+  mock-partner:
+    build: ./harness
+    environment:
+      SLOW_MS: "10000"
+      FLAKY_RATE: "0.4"
+      RATE_LIMIT_PER_SEC: "5"
+      RETRY_AFTER_SEC: "2"
+    ports:
+      - "9090:9090"
+
+  # Harness CLI for people without Node on the host, e.g.
+  #   docker compose run --rm harness node setup.js
+  #   docker compose run --rm harness node load.js flood --count 100000
+  #   docker compose run --rm harness node check.js
+  harness:
+    build: ./harness
+    profiles: ["tools"]
+    environment:
+      API_URL: http://api:8080
+      MOCK_URL: http://mock-partner:9090
+      MOCK_INTERNAL_URL: http://mock-partner:9090
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-admin-token}
+    volumes:
+      - ./harness/out:/harness/out
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
