@@ -50,7 +50,7 @@ export async function createEndpoint(pool, { id, tenant_id, url, event_types = n
     try {
       const { rows } = await client.query(
         `INSERT INTO endpoints (id, tenant_id, url, event_types, rate_per_sec, burst, tokens)
-         VALUES ($1, $2, $3, $4, $5, $6, $6)
+         VALUES ($1, $2, $3, $4, $5, $6::int, $6::float8)
          RETURNING id, tenant_id, url, event_types, rate_per_sec, burst, enabled, created_at`,
         [id, tenant_id, url, event_types, rate_per_sec, burst],
       );

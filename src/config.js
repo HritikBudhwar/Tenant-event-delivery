@@ -25,9 +25,11 @@ export function loadConfig(env = process.env) {
     worker: {
       concurrency: num(env, 'WORKER_CONCURRENCY', 64),
       maxInFlightPerEndpoint: num(env, 'MAX_INFLIGHT_PER_ENDPOINT', 16),
-      // A tenant may hold at most this share of a worker's slots, so a tenant whose
-      // endpoints are slow cannot occupy every slot while other tenants wait.
-      tenantMaxShare: num(env, 'TENANT_MAX_SHARE', 0.5),
+      // A tenant may hold at most this share of a worker's slots. DRR divides slots as
+      // they free up, but can't take back a slot held by a slow (10 s) request. This
+      // cap keeps headroom so newly active tenants never wait for a slot. It must stay
+      // above any weighted share (e.g. 0.75 for 3:1), or it would override the weights.
+      tenantMaxShare: num(env, 'TENANT_MAX_SHARE', 0.9),
       drrQuantum: num(env, 'DRR_QUANTUM', 2),
       pollIntervalMs: num(env, 'POLL_INTERVAL_MS', 100),
       leaseMs: num(env, 'LEASE_MS', 45_000),

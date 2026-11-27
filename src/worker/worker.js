@@ -35,6 +35,7 @@ export class Worker {
     this.state = 'idle';
     this.crashed = false;
     this.lastTickAt = 0;
+    this.stats = { delivered: 0, failed: 0, released: 0 };
     this.maxPerTenant = Math.max(1, Math.floor(config.worker.concurrency * config.worker.tenantMaxShare));
   }
 
@@ -194,7 +195,10 @@ export class Worker {
       const acked = await completeSuccess(this.pool, lane, r);
       if (probe) await this.recordEndpoint(endpointId, r, probe);
       metrics.deliveries.inc({ tenant, outcome: acked ? 'delivered' : 'lease_lost' });
-      if (acked) metrics.acceptToDelivery.observe({ tenant }, (Date.now() - lane.accepted_at.getTime()) / 1000);
+      if (acked) {
+        this.stats.delivered++;
+        metrics.acceptToDelivery.observe({ tenant }, (Date.now() - lane.accepted_at.getTime()) / 1000);
+      }
       return;
     }
 
@@ -209,6 +213,7 @@ export class Worker {
     if (r.kind === 'failure') {
       await this.recordEndpoint(endpointId, r, probe);
       const out = await completeFailure(this.pool, lane, r, this.cfg.retry);
+      this.stats.failed++;
       if (out.deadLettered) {
         metrics.deliveries.inc({ tenant, outcome: 'dead_lettered' });
         log.warn('lane moved to DLQ', {
@@ -226,6 +231,7 @@ export class Worker {
     // aborted: we stopped before learning the outcome. Hand the lane back at the
     // same position; the next worker resends with the same delivery id.
     await releaseLane(this.pool, lane, 0);
+    this.stats.released++;
     if (probe) await releasePermits(this.pool, endpointId, 0, true);
     metrics.deliveries.inc({ tenant, outcome: 'released' });
   }
