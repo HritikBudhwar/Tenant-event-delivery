@@ -119,6 +119,25 @@ test('fencing: a worker whose lease expired cannot acknowledge after another wor
   assert.deepEqual(await checkInvariants(stack.pool), []);
 });
 
+test('lease budget: a worker stalled before sending releases the lane instead of sending late', async () => {
+  stack = await startStack({ workers: 1 }); // LEASE_MS 2000, DELIVERY_TIMEOUT_MS 800 in tests
+  partner = await startPartner(() => ({ status: 200 }));
+  const key = await stack.tenant('acme');
+  await stack.endpoint({ id: 'ep', tenant_id: 'acme', url: partner.url('/ep') });
+  const [w] = stack.workers;
+  const original = w.endpointInfo.bind(w);
+  let stalled = 0;
+  w.endpointInfo = async (id) => {
+    if (stalled++ === 0) await sleep(1500); // e.g. a very slow database round trip
+    return original(id);
+  };
+  await stack.publish(key, { partition_key: 'k', event_type: 'a', payload: {} });
+  stack.start();
+  await waitFor(() => partner.ok().length === 1, { message: 'delivered on a later claim' });
+  assert.equal(w.stats.delivered, 1);
+  assert.equal(partner.requests.length, 1, 'the stalled attempt never went on the wire');
+});
+
 test('a leased lane is never claimed twice, even by many concurrent claimers', async () => {
   stack = await startStack({ workers: 0 });
   const key = await stack.tenant('acme');

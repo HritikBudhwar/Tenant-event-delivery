@@ -113,12 +113,14 @@ export class Worker {
       if (!permit.granted) continue;
       if (permit.probe) this.noteTransition(endpointId, permit.before, permit.after);
 
+      const claimStartedAt = performance.now(); // conservative: the lease starts inside this query
       const lanes = await claimLanes(this.pool, {
         endpointId,
         limit: permit.granted,
         workerId: this.id,
         leaseMs: this.cfg.worker.leaseMs,
       });
+      for (const lane of lanes) lane.claimedAt = claimStartedAt;
       if (lanes.length < permit.granted) {
         await releasePermits(this.pool, endpointId, permit.granted - lanes.length, permit.probe && lanes.length === 0);
       }
@@ -150,9 +152,20 @@ export class Worker {
   }
 
   async deliver(lane, probe) {
+    const claimedAt = lane.claimedAt ?? performance.now();
     const endpoint = await this.endpointInfo(lane.endpoint_id);
     if (!endpoint || !endpoint.enabled || endpoint.keys.length === 0) {
       await releaseLane(this.pool, lane, 5000);
+      return;
+    }
+    // Lease budget: only start the request if it can finish (timeout included)
+    // well before the lease expires. Otherwise another worker could take the lane
+    // over while this request is still on the wire.
+    const remainingLease = this.cfg.worker.leaseMs - (performance.now() - claimedAt);
+    if (remainingLease < this.cfg.worker.deliveryTimeoutMs + 1000) {
+      log.warn('lease budget too small to send; releasing lane', { delivery: lane.delivery_id });
+      await releaseLane(this.pool, lane, 0);
+      if (probe) await releasePermits(this.pool, lane.endpoint_id, 0, true);
       return;
     }
     const body = JSON.stringify({

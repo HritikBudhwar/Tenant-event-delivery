@@ -9,6 +9,7 @@
 const SLOW_RESPONSE_MS = 2_000;
 
 const secs = (ms) => `${Math.max(0, Math.round(ms / 1000))}s`;
+const keys = (n) => `${n} ${n === 1 ? 'key' : 'keys'}`;
 const pct = (x) => `${Math.round(x * 100)}%`;
 
 export function explain(snap) {
@@ -89,7 +90,7 @@ export function explain(snap) {
         code: 'retrying',
         endpoint: e.id,
         message:
-          `${e.backing_off_keys} keys on ${e.id} are in retry backoff after failed attempts ` +
+          `${keys(e.backing_off_keys)} on ${e.id} ${e.backing_off_keys === 1 ? 'is' : 'are'} in retry backoff after failed attempts ` +
           `(last error: ${e.last_error ?? 'unknown'}). Only those keys are blocked; other keys keep flowing.`,
         affected: e.backing_off_keys,
       });
@@ -101,8 +102,8 @@ export function explain(snap) {
         code: 'dlq_parked',
         endpoint: e.id,
         message:
-          `${e.parked_keys} keys on ${e.id} are parked in the dead-letter queue. Later events for those ` +
-          'keys are held there to keep order; replay them with POST /v1/dlq/replay.',
+          `${keys(e.parked_keys)} on ${e.id} ${e.parked_keys === 1 ? 'is' : 'are'} parked in the dead-letter queue. ` +
+          'Later events for those keys are held there to keep order; replay them with POST /v1/dlq/replay.',
         affected: e.parked_keys,
       });
     }

@@ -43,7 +43,7 @@ export async function overview(pool) {
     pool.query(
       `SELECT id, state, in_flight, started_at, last_seen,
               extract(epoch FROM now() - last_seen) * 1000 AS age_ms
-         FROM workers ORDER BY id`,
+         FROM workers WHERE last_seen > now() - interval '15 minutes' ORDER BY id`,
     ),
     pool.query(`SELECT tenant_id, circuit_state, paused_until > now() AS paused FROM endpoints`),
   ]);
