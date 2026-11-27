@@ -1,0 +1,22 @@
+{
+  "name": "event-delivery-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Multi-tenant webhook delivery: per-key ordering, weighted fair scheduling, zero-loss rolling deploys.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/main.js",
+    "migrate": "node src/main.js migrate",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
+    "test:unit": "node --test \"test/unit/*.test.js\"",
+    "test:integration": "node --test --test-concurrency=1 \"test/integration/*.test.js\""
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "pg": "^8.16.0",
+    "prom-client": "^15.1.3"
+  }
+}
