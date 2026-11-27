@@ -46,7 +46,9 @@ node harness/load.js flood --count 100000   # noisy neighbour: acme floods while
 node harness/load.js weights                # acme (w3) and globex (w1) both backlogged -> ~3:1
 ```
 
-Run `chaos.js` while `load.js` is still running to exercise a deploy mid-traffic. Without Node on the host:
+Run `chaos.js` while `load.js` is still running to exercise a deploy mid-traffic.
+
+**Expect the flaky partner to drain slowly.** It fails 40% of requests, so the spec's breaker (5 failures in 10 s → open 30 s → one probe) re-opens almost every time it closes. Each 30 s cycle delivers only a handful of its events, and `check.js` can wait several minutes for that tenant. Ordering and zero loss still hold the whole time. See "Known limits". Without Node on the host:
 `docker compose run --rm harness node setup.js` (likewise for `load.js` and `check.js`; `chaos.js` needs the host's docker CLI).
 
 **How the checker proves correctness:** the mock partner validates every request as it arrives. Per (endpoint, key), `X-Sequence` must go 1, 2, 3 … with no gaps or reordering. Any repeat must carry the same `X-Delivery-Id`, and the HMAC must verify. The checker then confirms that every accepted (event, endpoint) pair was either received or is in the DLQ.
@@ -70,7 +72,7 @@ DATABASE_URL=postgres://postgres:postgres@localhost:5432/relay_e2e node harness/
 TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/relay_test npm test
 ```
 
-**46 tests:** 25 unit and 21 integration, all against a real Postgres. Integration tests start the real API over HTTP plus two real workers with separate connection pools. The tests target the risky parts, not the happy path:
+**47 tests:** 25 unit and 22 integration, all against a real Postgres. Integration tests start the real API over HTTP plus two real workers with separate connection pools. The tests target the risky parts, not the happy path:
 
 | Area | What is proven |
 |---|---|
@@ -78,7 +80,7 @@ TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/relay_test npm tes
 | DLQ | after N attempts the head and all later events of the key are dead-lettered in order; new events for a parked key also park; replay delivers paid → shipped → delivered |
 | Fairness | tenant B p95 < 2 s while A has thousands queued; weights 3:1 → measured ratio within 2.4–3.6; DRR unit tests (exact 3:1, no credit banking, newcomer served within a ring cycle) |
 | Endpoint protection | no request to an endpoint before Retry-After expires, while the same tenant's other endpoint flows; breaker opens on the 5th failure in the window, sends nothing new while open, exactly one half-open probe, closes; token bucket shared by both workers (≤ rate + burst in any 1 s window) |
-| Shutdown / crash | graceful drain finishes and acks in-flight work with 0 duplicates; drain deadline releases leases for immediate handover; `kill -9` → leases expire, the other worker resumes, no loss, order kept; **fencing** rejects a stale worker's ack; 20 concurrent claimers never double-claim a lane |
+| Shutdown / crash | graceful drain finishes and acks in-flight work with 0 duplicates; drain deadline releases leases for immediate handover; `kill -9` → leases expire, the other worker resumes, no loss, order kept; **fencing** rejects a stale worker's ack; a worker stalled past its **lease budget** releases the lane instead of sending late; 20 concurrent claimers never double-claim a lane |
 | Ingest | idempotent replay (sequential and 10 concurrent) creates one event; 12 concurrent overlapping batches → no deadlock, gap-free sequences |
 | Signing | rotation sends `v1=…, v2=…`, either key verifies; expiring a key removes it; the last key can't be expired |
 
